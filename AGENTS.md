@@ -7,9 +7,9 @@ This file is intended for agentic coding agents working in this repository.
 Tokei is a **Next.js 16 / TypeScript** web application using the App Router. It is a routine/timer management tool. Key infrastructure:
 
 - **Auth**: Better Auth (`better-auth`)
-- **Database**: MongoDB (singleton client via `lib/mongo-client.ts`)
+- **Database**: Postgres via Drizzle and postgres.js
 - **UI**: UI SDK wrappers + Tailwind CSS 4 on React 19
-- **Analytics**: PostHog
+- **Analytics**: Vercel Web Analytics and Speed Insights
 - **Forms**: react-hook-form + Zod
 
 ---
@@ -27,7 +27,7 @@ pnpm run start      # Serve production build
 ### Linting & Formatting
 
 ```bash
-pnpm run lint       # ESLint via next lint
+pnpm run lint       # ESLint
 pnpm run prettify   # Prettier (writes in place)
 **PR gate**: All PRs must pass `pnpm run ci` (prettier+tsc+jest); lint separate. See `.github/workflows/ci.yml`.
 ```
@@ -39,8 +39,8 @@ ESLint config lives in `.eslintrc.js`. ESLint is skipped during builds — run i
 ```bash
 pnpm run test                        # Run all Jest unit tests
 pnpm run test:watch              # Jest in watch mode
-pnpm exec jest __tests__/lib/utils    # Run a single test file
-pnpm exec jest -t "test name"         # Run tests matching a name pattern
+pnpm test __tests__/lib/utils    # Run a single test file
+pnpm test -t "test name"         # Run tests matching a name pattern
 pnpm run test:e2e                # Playwright end-to-end tests
 pnpm run test:e2e:ui             # Playwright with interactive UI
 ```
@@ -50,7 +50,8 @@ Unit tests live in `__tests__/` (mirrors the source tree). E2E tests live in `e2
 ### Utilities
 
 ```bash
-pnpm run create-indexes   # Create MongoDB indexes (via Gulp)
+pnpm db:generate    # Generate a migration after a schema change
+pnpm db:migrate     # Apply pending migrations
 ```
 
 ---
@@ -70,7 +71,7 @@ components/
 hooks/            # Custom React hooks (all state management lives here)
 lib/              # Shared utilities and server-side singletons
 models/           # TypeScript types for domain entities
-providers/        # React context providers (theme, PostHog)
+providers/        # React context providers (theme and agent bridge)
 public/           # Static assets
 ```
 
@@ -113,7 +114,7 @@ public/           # Static assets
 | Component files     | `kebab-case.tsx`          | `routine-component.tsx`                  |
 | Hook files          | `use-kebab-case.ts`       | `use-routine-timer.ts`                   |
 | Constants           | `SCREAMING_SNAKE_CASE`    | `MINS_FROM_MILLI`                        |
-| Env variables       | `SCREAMING_SNAKE_CASE`    | `MONGO_CONNECTION_STRING`                |
+| Env variables       | `SCREAMING_SNAKE_CASE`    | `DATABASE_URL`                           |
 
 ---
 
@@ -127,7 +128,7 @@ import { useState, useCallback } from 'react'
 
 // 2. Internal via @/ alias
 import { Routine } from '@/models'
-import { getMongoClient, mongoDBConfig } from '@/lib/mongo-client'
+import { listRoutines } from '@/lib/routines'
 
 // 3. Relative imports
 import { Button } from './ui/button'
@@ -171,10 +172,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const client = await getMongoClient()
-    const db = client.db(mongoDBConfig.dbName)
-    const collection = db.collection(mongoDBConfig.collections.routines)
-    // ... query ...
+    const data = await listRoutines(session.user.id)
     return NextResponse.json(data, { status: 200 })
   } catch (error) {
     console.error('Error:', error)
@@ -202,9 +200,10 @@ Standard HTTP status codes: 400 (bad request), 401 (unauthorized), 404 (not foun
 ## Environment & Database
 
 - Environment variables are in `.env.local` (see `.env.sample` for required keys)
-- MongoDB database name is environment-aware: `tokei-${process.env.NODE_ENV}` (e.g., `tokei-development`, `tokei-production`)
-- Always access MongoDB through the singleton: `getMongoClient()` from `@/lib/mongo-client`
-- Collection and DB names are centralized in `mongoDBConfig` — never hardcode them
+- Use the shared Postgres client in `lib/db/index.ts`. Better Auth uses the generated tables in `lib/db/auth-schema.ts`.
+- Query routines through `lib/routines.ts`. Always pass the session user ID. Never accept ownership from request data.
+- Commit Drizzle migrations with the schema. Vercel applies migrations only on production builds. Preview and production share the same Neon database.
+- Run Jest through `pnpm test` so PGlite can load its WebAssembly in Jest's VM.
 
 ---
 
@@ -213,7 +212,7 @@ Standard HTTP status codes: 400 (bad request), 401 (unauthorized), 404 (not foun
 | File                         | Purpose                                     |
 | ---------------------------- | ------------------------------------------- |
 | `models/routine.ts`          | Core domain types                           |
-| `lib/mongo-client.ts`        | MongoDB singleton + config                  |
+| `lib/db/schema.ts`           | Postgres routine schema                     |
 | `lib/auth.ts`                | Better Auth server instance                 |
 | `lib/utils.ts`               | `cn()`, time formatters, shared helpers     |
 | `lib/api.ts`                 | Client-side fetch wrappers for API routes   |

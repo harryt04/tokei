@@ -7,7 +7,8 @@ Built with:
 - Next.js
 - TypeScript
 - Tailwind CSS
-- PostHog
+- Vercel Web Analytics and Speed Insights
+- Postgres with Drizzle ORM and postgres.js
 - Better Auth
 - UI SDK (`@ui-sdk/react` and `@ui-sdk/core`) components with shadcn/ui styling
 
@@ -15,11 +16,17 @@ Built with:
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute and the PR requirements (`pnpm run ci`).
 
-# Creating indexes for your own mongodb instance
+## Local setup
 
-1. Supply your `defaultConnectionString` in `lib/mongo-client.ts`
-1. Run `pnpm run create-indexes` at the repo root to create indexes for the collections in your mongodb instance.
-   - Gulp is a local development dependency; run `pnpm install --frozen-lockfile` if it is missing.
+1. Create an empty local Postgres database and copy `.env.sample` to `.env.local`.
+2. Set `DATABASE_URL` to the local database. Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 32`. Set the Google client ID and secret for Google sign-in. Register `http://localhost:3000/api/auth/callback/google` as the local callback.
+3. Run `pnpm db:migrate` and `pnpm dev`. Visit http://localhost:3000.
+
+## Database changes
+
+Edit the routine schema in `lib/db/schema.ts`. If the auth configuration changes, regenerate `lib/db/auth-schema.ts` with the CLI matching the installed Better Auth version. Run `pnpm db:generate`, review the SQL, and commit the migration and metadata together. The route tests run the migrations against an in-memory Postgres instance with PGlite.
+
+Vercel uses Neon for production and previews. The application uses the pooled `DATABASE_URL`. Production builds apply migrations with `DATABASE_URL_UNPOOLED` when available. Previews share production data and skip migrations, so schema changes must remain compatible with the running version.
 
 ## Package manager
 

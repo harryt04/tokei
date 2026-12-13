@@ -1,11 +1,9 @@
 import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { getMongoClient, mongoDBConfig } from '@/lib/mongo-client'
+import { findRoutine } from '@/lib/routines'
 import { notFound } from 'next/navigation'
-import { ObjectId } from 'mongodb'
 import ViewRoutine from '@/components/custom/view-routine'
-import { Routine } from '@/models'
 import { addUser } from '@/lib/utils'
 
 export default async function RoutinePage(props: {
@@ -22,20 +20,8 @@ export default async function RoutinePage(props: {
 
   addUser(session.user)
 
-  try {
-    const client = await getMongoClient()
-    const db = client.db(mongoDBConfig.dbName)
-    const routinesCollection = db.collection(mongoDBConfig.collections.routines)
+  const routine = await findRoutine(session.user.id, id)
+  if (!routine) notFound()
 
-    const routineDocument = await routinesCollection.findOne({
-      _id: new ObjectId(id),
-    })
-    if (!routineDocument) notFound()
-
-    const routine = JSON.parse(JSON.stringify(routineDocument)) as Routine
-
-    return <ViewRoutine routine={routine}></ViewRoutine>
-  } catch (error) {
-    notFound()
-  }
+  return <ViewRoutine routine={routine} />
 }

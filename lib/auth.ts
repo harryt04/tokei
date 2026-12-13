@@ -1,13 +1,11 @@
 import { betterAuth } from 'better-auth'
-import { mongodbAdapter } from 'better-auth/adapters/mongodb'
+import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { nextCookies } from 'better-auth/next-js'
-import { getMongoClient, mongoDBConfig } from '@/lib/mongo-client'
-
-const client = await getMongoClient()
-const db = client.db(mongoDBConfig.dbName)
+import { db } from '@/lib/db'
+import * as schema from '@/lib/db/auth-schema'
 
 export const auth = betterAuth({
-  database: mongodbAdapter(db, { client, transaction: false }),
+  database: drizzleAdapter(db, { provider: 'pg', schema }),
   emailAndPassword: {
     enabled: true,
   },
