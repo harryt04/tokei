@@ -1,44 +1,65 @@
-import { auth } from '@/lib/auth'
 import { headers } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
-import { getMongoClient, mongoDBConfig } from '@/lib/mongo-client'
-import { ObjectId } from 'mongodb'
+import { z } from 'zod'
+import { auth } from '@/lib/auth'
+import {
+  deleteRoutine,
+  findRoutine,
+  insertRoutine,
+  updateRoutine,
+} from '@/lib/routines'
 import { extractParamFromUrl } from '@/lib/utils'
 
-// GET, PATCH, DELETE for a specific routine
+const namedItem = z.object({ id: z.string(), name: z.string() })
+const step = namedItem.extend({
+  swimLaneId: z.string(),
+  sequence: z.number(),
+  durationInSeconds: z.number(),
+  startType: z.enum(['automatic', 'manual']),
+})
+const definition = z.object({
+  name: z.string(),
+  swimLanes: z.array(namedItem.extend({ steps: z.array(step) })).optional(),
+  prepTasks: z
+    .array(
+      namedItem.extend({ mustCompleteBeforeSwimlaneId: z.string().optional() }),
+    )
+    .optional(),
+  notes: z.string().optional(),
+  syncConfig: z
+    .object({
+      syncAll: z.boolean(),
+      syncGroups: z
+        .array(
+          z.object({
+            id: z.string(),
+            name: z.string().optional(),
+            swimLaneIds: z.array(z.string()),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
+})
+
+function notFound() {
+  return NextResponse.json(
+    { error: 'Routine not found or unauthorized' },
+    { status: 404 },
+  )
+}
+
 export async function GET(req: NextRequest) {
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    })
+    const session = await auth.api.getSession({ headers: await headers() })
     const id = extractParamFromUrl(req, 'id')
-
-    if (!id) {
-      return NextResponse.json({ error: 'Missing ID' }, { status: 400 })
-    }
-
+    if (!id) return NextResponse.json({ error: 'Missing ID' }, { status: 400 })
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-
-    const client = await getMongoClient()
-    const db = client.db(mongoDBConfig.dbName)
-    const routinesCollection = db.collection(mongoDBConfig.collections.routines)
-
-    const routine = await routinesCollection.findOne({
-      _id: new ObjectId(id),
-    })
-
-    if (!routine || routine.userId !== session.user.id) {
-      return NextResponse.json(
-        { error: 'Routine not found or unauthorized' },
-        { status: 404 },
-      )
-    }
-
-    return NextResponse.json(routine, { status: 200 })
-  } catch (error) {
-    console.error('Error:', error)
+    const routine = await findRoutine(session.user.id, id)
+    return routine ? NextResponse.json(routine) : notFound()
+  } catch {
     return NextResponse.json(
       { error: 'Internal Server Error' },
       { status: 500 },
@@ -48,60 +69,29 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    })
-    const id = extractParamFromUrl(req, 'id')
-
+    const session = await auth.api.getSession({ headers: await headers() })
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-
-    const body = await req.json()
-    const client = await getMongoClient()
-    const db = client.db(mongoDBConfig.dbName)
-    const routinesCollection = db.collection(mongoDBConfig.collections.routines)
-
-    const existingRoutine = id
-      ? await routinesCollection.findOne({
-          _id: new ObjectId(id),
-        })
-      : false
-
-    const routineToUpsert = {
-      ...body,
-      userId: session.user.id,
-      updatedAt: new Date(),
-    }
-
-    if (!existingRoutine) {
-      const insertResult = await routinesCollection.insertOne(routineToUpsert)
-      return NextResponse.json(
-        {
-          success: true,
-          updatedCount: 1,
-          updatedRoutine: { ...routineToUpsert, _id: insertResult.insertedId },
-        },
-        { status: 200 },
-      )
+    const id = extractParamFromUrl(req, 'id')
+    const body = await req.json().catch(() => null)
+    let updatedRoutine
+    if (id !== null) {
+      const changes = definition.partial().safeParse(body)
+      if (!changes.success || !Object.keys(changes.data).length) {
+        return NextResponse.json({ error: 'Invalid routine' }, { status: 400 })
+      }
+      updatedRoutine = await updateRoutine(session.user.id, id, changes.data)
+      if (!updatedRoutine) return notFound()
     } else {
-      delete routineToUpsert._id
-      const result = await routinesCollection.updateOne(
-        { _id: new ObjectId(id as string) },
-        { $set: routineToUpsert },
-      )
-
-      return NextResponse.json(
-        {
-          success: true,
-          updatedCount: result.modifiedCount,
-          updatedRoutine: routineToUpsert,
-        },
-        { status: 200 },
-      )
+      const routine = definition.safeParse(body)
+      if (!routine.success) {
+        return NextResponse.json({ error: 'Invalid routine' }, { status: 400 })
+      }
+      updatedRoutine = await insertRoutine(session.user.id, routine.data)
     }
-  } catch (error) {
-    console.error('Error:', error)
+    return NextResponse.json({ success: true, updatedCount: 1, updatedRoutine })
+  } catch {
     return NextResponse.json(
       { error: 'Internal Server Error' },
       { status: 500 },
@@ -111,42 +101,15 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    })
+    const session = await auth.api.getSession({ headers: await headers() })
     const id = extractParamFromUrl(req, 'id')
-
-    if (!id) {
-      return NextResponse.json({ error: 'Missing ID' }, { status: 400 })
-    }
-
+    if (!id) return NextResponse.json({ error: 'Missing ID' }, { status: 400 })
     if (!session?.user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-
-    const client = await getMongoClient()
-    const db = client.db(mongoDBConfig.dbName)
-    const routinesCollection = db.collection(mongoDBConfig.collections.routines)
-
-    const existingRoutine = await routinesCollection.findOne({
-      _id: new ObjectId(id),
-    })
-
-    if (!existingRoutine || existingRoutine.userId !== session.user.id) {
-      return NextResponse.json(
-        { error: 'Routine not found or unauthorized' },
-        { status: 404 },
-      )
-    }
-
-    const result = await routinesCollection.deleteOne({ _id: new ObjectId(id) })
-
-    return NextResponse.json(
-      { success: true, deletedCount: result.deletedCount },
-      { status: 200 },
-    )
-  } catch (error) {
-    console.error('Error:', error)
+    if (!(await deleteRoutine(session.user.id, id))) return notFound()
+    return NextResponse.json({ success: true, deletedCount: 1 })
+  } catch {
     return NextResponse.json(
       { error: 'Internal Server Error' },
       { status: 500 },

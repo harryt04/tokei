@@ -33,7 +33,7 @@ test.describe('Protected Route Redirects', () => {
   test('redirects /routine/some-id to /sign-in when unauthenticated', async ({
     page,
   }) => {
-    await page.goto('/routine/507f1f77bcf86cd799439011')
+    await page.goto('/routine/53ed01c0-7eb1-4d23-adc3-b63824e8dbc7')
     await expect(page).toHaveURL(/\/sign-in/)
   })
 
@@ -134,12 +134,12 @@ test.describe('Protected Route Edge Cases', () => {
   test('routine with various ID formats redirects when unauthenticated', async ({
     page,
   }) => {
-    // Valid ObjectId format
-    await page.goto('/routine/507f1f77bcf86cd799439011')
+    // Valid UUID format
+    await page.goto('/routine/53ed01c0-7eb1-4d23-adc3-b63824e8dbc7')
     await expect(page).toHaveURL(/\/sign-in/)
   })
 
-  test('routine with non-ObjectId ID redirects when unauthenticated', async ({
+  test('routine with non-UUID ID redirects when unauthenticated', async ({
     page,
   }) => {
     await page.goto('/routine/not-a-valid-id')

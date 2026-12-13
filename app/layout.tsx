@@ -5,7 +5,8 @@ import './globals.css'
 
 import { cn } from '@/lib/utils'
 import { AgentBridge } from '@/providers/agent-bridge'
-import { PostHogProvider } from '@/providers/posthogProvider'
+import { Analytics } from '@vercel/analytics/next'
+import { SpeedInsights } from '@vercel/speed-insights/next'
 import { ThemeProvider } from '@/providers/themeProvider'
 import {
   SidebarInset,
@@ -41,34 +42,34 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <PostHogProvider>
-        <body
-          suppressHydrationWarning={true}
-          className={cn(
-            'min-h-screen bg-background font-sans antialiased',
-            fontSans.variable,
-          )}
+      <body
+        suppressHydrationWarning={true}
+        className={cn(
+          'min-h-screen bg-background font-sans antialiased',
+          fontSans.variable,
+        )}
+      >
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="system"
+          enableSystem
+          disableTransitionOnChange
         >
-          <ThemeProvider
-            attribute="class"
-            defaultTheme="system"
-            enableSystem
-            disableTransitionOnChange
-          >
-            <AgentBridge />
-            <SidebarProvider>
-              <AuthSidebar />
-              <SidebarInset>
-                <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-                  <SidebarTrigger className="-ml-1" />
-                  <Separator orientation="vertical" className="mr-2 h-4" />
-                </header>
-                <div className="flex-1">{children}</div>
-              </SidebarInset>
-            </SidebarProvider>
-          </ThemeProvider>
-        </body>
-      </PostHogProvider>
+          <AgentBridge />
+          <SidebarProvider>
+            <AuthSidebar />
+            <SidebarInset>
+              <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+                <SidebarTrigger className="-ml-1" />
+                <Separator orientation="vertical" className="mr-2 h-4" />
+              </header>
+              <div className="flex-1">{children}</div>
+            </SidebarInset>
+          </SidebarProvider>
+        </ThemeProvider>
+        <Analytics />
+        <SpeedInsights />
+      </body>
     </html>
   )
 }
